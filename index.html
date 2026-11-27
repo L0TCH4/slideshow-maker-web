@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>スライドショー動画メーカー</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#1f2330;--card:#fff;--ac:#2b6cb0;--mut:#6b7280;--bd:#d9dde5}
+@media(prefers-color-scheme:dark){:root{--bg:#171a21;--fg:#e8eaf0;--card:#222633;--ac:#63a4f0;--mut:#9aa3b2;--bd:#394055}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
+header{padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;background:var(--card);border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:5}
+h1{font-size:16px;margin:0 0 8px}.steps{display:flex;gap:6px;flex-wrap:wrap}
+.steps span{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--bg);color:var(--mut)}
+.steps .on{background:var(--ac);color:#fff}
+main{max-width:980px;margin:0 auto;padding:16px 16px calc(90px + env(safe-area-inset-bottom,0px))}
+h2{font-size:20px;margin:4px 0}.desc{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:14px;flex-wrap:wrap}.row>*{flex:1 1 300px}
+label{display:block;margin:8px 0 2px;font-size:13px;color:var(--mut)}
+input[type=text],input[type=password],input[type=number],textarea,select{width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+textarea{min-height:160px}input[type=range]{width:100%}
+button{min-height:40px;padding:8px 16px;border:1px solid var(--bd);border-radius:7px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
+button.p{background:var(--ac);border-color:var(--ac);color:#fff}button.d{color:#c53030}button:disabled{opacity:.45;cursor:default}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--bd);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between}
+.drop{border:2px dashed var(--bd);border-radius:10px;padding:26px;text-align:center;color:var(--mut)}.drop.h{border-color:var(--ac)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:12px}
+.th{border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--card);font-size:12px}
+.th img{width:100%;height:90px;object-fit:cover;display:block}.th div{display:flex;justify-content:space-between;padding:3px 4px}
+.th button{padding:1px 8px}.sel{outline:2px solid var(--ac)}
+canvas{max-width:100%;background:#000;border-radius:6px}.note{font-size:13px;color:var(--mut)}.err{color:#c53030;white-space:pre-wrap}
+.sw{display:inline-block;width:26px;height:26px;border-radius:50%;border:2px solid var(--bd);cursor:pointer;margin-right:4px}
+progress{width:100%}
+</style></head><body>
+<header><h1>🎞 スライドショー動画メーカー</h1><div class="steps" id="bar"></div></header>
+<main id="m"></main>
+<footer><button id="bk">← 戻る</button><button id="nx" class="p">次へ →</button></footer>
+<script>
+const SHAPES={"横長 (720p)":[1280,720],"横長 (フルHD)":[1920,1080],"縦長 (スマホ)":[1080,1920],"正方形 (Instagram)":[1080,1080]};
+const FONTS={"ゴシック":'"Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif',"明朝":'"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif',"丸ゴシック":'"Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Yu Gothic",sans-serif'};
+const COLORS=[["白","#ffffff"],["黄","#ffe600"],["黒","#000000"],["赤","#ff4d4d"],["青","#4da6ff"],["緑","#5fe07a"],["ピンク","#ff8fd0"]];
+const D={shape:"横長 (720p)",duration:3,fade:.5,fps:30,kb:true,pos:90,size:6,len:25,color:"#ffffff",font:"ゴシック"};
+const TITLES=[["写真を選ぶ","追加・並べ替え・削除ができます。"],["伝えたい文章を書く","全部の写真ぶんの内容を、まとめて1つの文章で書きます。"],["AIに考えてもらう","文章を、写真の枚数ぶんのテロップに分けます(使わない場合は「次へ」)。"],["テロップを確認する","写真ごとに手直しし、文字の大きさ・位置・動画の形を調整します。"],["動画の設定","全体の設定と、写真ごとの設定です。"],["動画を作る","動画を書き出します。"]];
+let S={photos:[],text:"",extra:"",key:"",saveKey:false,model:"gemini-2.5-flash",set:{...D},step:0,sel:0,audio:null,aiMsg:"",out:null},LS="ssm_v1";
+try{const o=JSON.parse(localStorage.getItem(LS)||"{}");Object.assign(S,o,{set:{...D,...(o.set||{})}})}catch(e){}
+const sv=()=>{try{localStorage.setItem(LS,JSON.stringify({text:S.text,extra:S.extra,model:S.model,set:S.set,saveKey:S.saveKey,key:S.saveKey?S.key:""}))}catch(e){}};
+const $=q=>document.querySelector(q),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const durOf=p=>p.duration??S.set.duration,fontOf=p=>FONTS[S.set.font]||FONTS["ゴシック"],colorOf=p=>S.set.color;
+
+/* ---------- 描画 ---------- */
+function wrap(c,t,mw){const L=[];for(const p of t.split("\n")){let s="";for(const ch of p){if(s&&c.measureText(s+ch).width>mw){L.push(s);s=ch}else s+=ch}L.push(s)}return L}
+function lum(h){const n=parseInt(h.slice(1),16);return(.299*(n>>16)+.587*(n>>8&255)+.114*(n&255))/255}
+function cap(c,W,H,p){const t=(p.caption||"").replace(/^\n+|\n+$/g,"");if(!t.trim())return;const st=S.set,fs=Math.max(10,Math.round(H*st.size/100)),col=colorOf(p);
+ c.font=`700 ${fs}px ${fontOf(p)}`;c.textBaseline="top";c.textAlign="center";c.lineJoin="round";
+ let band="rgba(0,0,0,.59)",sc="#000";if(lum(col)<.45){band="rgba(255,255,255,.59)";sc="#fff"}
+ const L=wrap(c,t,W*.9),lh=fs*1.3,pad=fs*.5,bh=lh*L.length+pad*2,m=H*.03,y0=m+Math.max(0,H-bh-m*2)*st.pos/100;
+ c.fillStyle=band;c.fillRect(0,y0,W,bh);c.lineWidth=Math.max(1,fs/14)*2;c.strokeStyle=sc;c.fillStyle=col;
+ L.forEach((l,i)=>{const y=y0+pad+i*lh;c.strokeText(l,W/2,y);c.fillText(l,W/2,y)})}
+function slide(c,W,H,i,r){const p=S.photos[i],im=p.img;c.fillStyle="#000";c.fillRect(0,0,W,H);
+ if(im){const z=S.set.kb?1+.12*(i%2?1-r:r):1,s=Math.min(W/im.width,H/im.height)*z,w=im.width*s,h=im.height*s;c.drawImage(im,(W-w)/2,(H-h)/2,w,h)}cap(c,W,H,p)}
+function timeline(){const ds=S.photos.map(durOf),f=S.set.fade,st=[];let t=0;for(const d of ds){st.push(t);t+=d-f}return{ds,st,total:ds.length?st.at(-1)+ds.at(-1):0}}
+function frame(c,W,H,t,T){let i=0;T.st.forEach((s,k)=>{if(t>=s)i=k});const f=S.set.fade,loc=t-T.st[i];
+ if(i>0&&f>0&&loc<f){slide(c,W,H,i-1,(t-T.st[i-1])/T.ds[i-1]);c.globalAlpha=loc/f;slide(c,W,H,i,loc/T.ds[i]);c.globalAlpha=1}else slide(c,W,H,i,loc/T.ds[i])}
+function preview(cv,i){const[W,H]=SHAPES[S.set.shape],s=Math.min(560/W,420/H);cv.width=Math.round(W*s);cv.height=Math.round(H*s);
+ if(S.photos[i])slide(cv.getContext("2d"),cv.width,cv.height,i,0)}
+
+/* ---------- 写真の読み込み ---------- */
+const MAXSIDE=2000;
+async function addFiles(fs){for(const f of [...fs].filter(f=>f.type.startsWith("image/"))){try{let img=await createImageBitmap(f,{imageOrientation:"from-image"});const mx=Math.max(img.width,img.height);if(mx>MAXSIDE){const k=MAXSIDE/mx,small=await createImageBitmap(img,{resizeWidth:Math.round(img.width*k),resizeHeight:Math.round(img.height*k),resizeQuality:"high"});img.close();img=small}
+ S.photos.push({id:crypto.randomUUID(),url:URL.createObjectURL(f),img,caption:"",duration:null,font:null,color:null})}catch(e){alert(f.name+" を読み込めませんでした。")}}render()}
+function mv(i,d){const j=i+d;if(j<0||j>=S.photos.length)return;[S.photos[i],S.photos[j]]=[S.photos[j],S.photos[i]];render()}
+
+/* ---------- Gemini ---------- */
+async function gemini(prompt){const th=/2\.5/.test(S.model)?{thinkingBudget:0}:/gemini-3/.test(S.model)?{thinkingLevel:"low"}:null;
+ for(const t of th?[th,null]:[null]){const g={temperature:.4,responseMimeType:"application/json"};if(t)g.thinkingConfig=t;
+  const ac=new AbortController(),to=setTimeout(()=>ac.abort(),150000);let r;
+  try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model.trim())}:generateContent`,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json","x-goog-api-key":S.key.trim()},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:g})})}
+  catch(e){throw new Error(e.name=="AbortError"?"AIの返事が時間内に届きませんでした。文章を短くするか、軽いモデルに変えてください。":"Googleのサーバーにつながりませんでした。インターネット接続・ネットの制限を確認してください。")}finally{clearTimeout(to)}
+  if(!r.ok){if(r.status==400&&t)continue;let d="";try{d=(await r.json()).error.message}catch(e){}
+   throw new Error(({400:"APIキーが正しくない可能性があります。",403:"このAPIキーでは使えません。",404:"モデル名が見つかりません。モデル名を変えてみてください。",429:"使いすぎです。少し待ってください。"}[r.status]||"AIとの通信でエラーが起きました。")+`\n(詳細: ${r.status} ${d})`)}
+  const j=await r.json(),txt=((j.candidates?.[0]?.content?.parts)||[]).filter(p=>!p.thought).map(p=>p.text||"").join("");
+  if(!txt.trim())throw new Error("AIから文章が返ってきませんでした。もう一度お試しください。");return txt}}
+function parseList(s){s=s.trim().replace(/^```\w*\s*/,"").replace(/\s*```$/,"");try{const a=JSON.parse(s);if(Array.isArray(a))return a.map(x=>String(x).trim())}catch(e){}return s.split("\n").map(x=>x.trim()).filter(Boolean)}
+async function runAI(){const n=S.photos.length,b=$("#ai");b.disabled=true;$("#aimsg").textContent="AIが考えています…";$("#aimsg").className="note";
+ const ex=S.extra.trim()?`- 追加のお願い: ${S.extra.trim()}\n`:"";
+ const pr=`あなたは、写真スライドショー動画の字幕(テロップ)を作る編集者です。\n下の【文章】は、これから作る動画で伝えたい内容です。\nこの内容の流れに沿って、ちょうど${n}個のテロップに分けてください。\n(写真1枚につきテロップ1つを、順番どおりに使います)\n\nルール:\n- 1つのテロップは、日本語で${S.set.len}文字前後にする\n- 読みやすいように、1つのテロップの中で改行してもよい(最大3行くらい)\n- 最初のテロップは導入、最後のテロップは締めくくりになるように流れを作る\n- 【文章】に書かれていない事実は付け足さない\n${ex}\n出力は、${n}個の文字列だけを入れたJSON配列にしてください。\n例: ["1枚目のテロップ","2枚目のテロップ"]\n前置きや説明は書かないでください。\n\n【文章】\n${S.text.trim()}\n`;
+ try{let a=parseList(await gemini(pr)),note="";if(a.length>n){note=`AIが${a.length}個返したので先頭の${n}個を使いました。`;a=a.slice(0,n)}else if(a.length<n){note=`AIが${a.length}個しか返さなかったので、残りは文字なしです。`;while(a.length<n)a.push("")}
+  S.photos.forEach((p,i)=>p.caption=a[i]);S.aiMsg="✅ テロップができました。"+note;sv();render()}catch(e){const m=$("#aimsg");m.textContent=e.message;m.className="err";b.disabled=false}}
+
+/* ---------- 画面 ---------- */
+const sl=(k,lab,mn,mx,st,fmt=v=>v,extra="")=>`<label>${lab}:<b id="v_${k}">${fmt(S.set[k])}</b></label><input type="range" min="${mn}" max="${mx}" step="${st}" value="${S.set[k]}" oninput="S.set.${k}=+this.value;$('#v_${k}').textContent=(${fmt})(+this.value);sv();${extra}">`;
+const shapeSel=()=>`<label>動画の形</label><select onchange="S.set.shape=this.value;sv();render()">${Object.keys(SHAPES).map(k=>`<option ${k==S.set.shape?"selected":""}>${k}</option>`)}</select>`;
+const colorUI=(cur,fn)=>COLORS.map(([n,c])=>`<span class="sw" title="${n}" style="background:${c};${cur==c?"outline:2px solid var(--ac)":""}" onclick="${fn}('${c}')"></span>`).join("")+`<input type="color" value="${cur}" onchange="${fn}(this.value)">`;
+const fontSel=(cur,fn)=>`<select onchange="${fn}(this.value)">${Object.keys(FONTS).map(k=>`<option ${k==cur?"selected":""}>${k}</option>`)}</select>`;
+const pv=()=>preview($("#pv"),S.sel);
+function setG(k,v){S.set[k]=v;sv();render()}
+function setP(k,v){S.photos[S.sel][k]=v;render()}
+function togP(k,on){S.photos[S.sel][k]=on?S.set[k=="duration"?"duration":k=="font"?"font":"color"]:null;render()}
+function loadFont(f){if(!f)return;f.arrayBuffer().then(async b=>{const n="U_"+f.name,face=new FontFace(n,b);await face.load();document.fonts.add(face);FONTS[f.name]=`"${n}",sans-serif`;S.set.font=f.name;sv();render()}).catch(()=>alert("フォントを読み込めませんでした。"))}
+
+const V=[
+()=>`<div class="drop" id="dz">ここに写真をドラッグ&ドロップ<br>または <button onclick="$('#fi').click()">写真を選ぶ</button><input id="fi" type="file" accept="image/*" multiple hidden onchange="addFiles(this.files)"></div>
+ <div class="grid">${S.photos.map((p,i)=>`<div class="th"><img src="${p.url}"><div><span>${i+1}</span><span><button onclick="mv(${i},-1)">←</button><button onclick="mv(${i},1)">→</button><button class="d" onclick="S.photos.splice(${i},1);render()">✕</button></span></div></div>`).join("")}</div>
+ <p class="note">${S.photos.length}枚 ／ 写真はこの端末の中だけで処理され、外には送られません。<br>※ 写真はページを閉じると消えます(文章と設定は自動保存されます)。</p>
+ ${S.photos.length?`<button class="d" onclick="if(confirm('写真を全部消しますか?')){S.photos=[];render()}">写真を全部消す</button>`:""}`,
+()=>`<div class="card"><textarea oninput="S.text=this.value;sv()" placeholder="例: 先週の家族旅行。朝は海辺を散歩して…">${esc(S.text)}</textarea><p class="note">写真${S.photos.length}枚ぶんの内容をまとめて書いてください。</p></div>`,
+()=>`<div class="card"><label>Gemini APIキー(Google AI Studio で無料作成)</label><input type="password" value="${esc(S.key)}" oninput="S.key=this.value;sv()">
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.saveKey?"checked":""} onchange="S.saveKey=this.checked;sv()">このブラウザに保存する(共用パソコンでは非推奨)</label>
+ <div class="row"><div><label>モデル名</label><input type="text" value="${esc(S.model)}" oninput="S.model=this.value;sv()"></div><div>${sl("len","テロップ1つの長さ(文字)",5,100,1)}</div></div>
+ <label>AIへのお願い(任意)</label><input type="text" value="${esc(S.extra)}" oninput="S.extra=this.value;sv()" placeholder="例: やさしい口調で">
+ <p><button class="p" id="ai" onclick="runAI()" ${S.photos.length&&S.text.trim()?"":"disabled"}>AIにテロップを作ってもらう</button></p>
+ <div id="aimsg" class="note">${S.aiMsg}${S.photos.length&&S.text.trim()?"":"(写真と文章が必要です)"}</div></div>
+ <p class="note">AIを使わない場合は、そのまま「次へ」で進み、次の画面で手入力してください。キーはGoogleにだけ送られます。</p>`,
+()=>{const p=S.photos[S.sel];return`<div class="row"><div class="card"><canvas id="pv"></canvas>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${S.photos.map((q,i)=>`<img src="${q.url}" class="${i==S.sel?"sel":""}" style="width:54px;height:40px;object-fit:cover;cursor:pointer;border-radius:4px" onclick="S.sel=${i};render()">`).join("")}</div></div>
+ <div class="card"><label>${S.sel+1}枚目のテロップ</label><textarea style="min-height:110px" oninput="S.photos[S.sel].caption=this.value;pv()">${esc(p.caption)}</textarea>
+ ${sl("size","文字の大きさ(画面の高さの%)",3,14,.5,v=>v,"pv()")}${sl("pos","文字の高さ(0=上〜100=下)",0,100,1,v=>v,"pv()")}${shapeSel()}</div></div>`},
+()=>{const p=S.photos[S.sel];return`<div class="row"><div class="card"><b>全体の設定</b>
+ ${sl("duration","1枚の長さ(秒)",1,30,.5)}${sl("fade","切り替え(フェード)の秒数",0,3,.1)}${sl("fps","コマ数(fps)",10,60,1)}
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.set.kb?"checked":""} onchange="S.set.kb=this.checked;sv()">ゆっくりズームする</label>
+ <label>フォント</label>${fontSel(S.set.font,"setG.bind(null,'font')")}<input type="file" accept=".ttf,.otf,.woff,.woff2" onchange="loadFont(this.files[0])"><span class="note">(任意)自分のフォントファイル</span>
+ <label>文字の色</label>${colorUI(S.set.color,"setG.bind(null,'color')")}
+ <label>BGM(任意・動画の長さに合わせて繰り返し)</label><input type="file" accept="audio/*" onchange="S.audio=this.files[0]||null">${S.audio?`<span class="note">${esc(S.audio.name)}</span>`:""}</div>
+ <div class="card"><b>写真ごとの設定</b><select onchange="S.sel=+this.value;render()">${S.photos.map((q,i)=>`<option value="${i}" ${i==S.sel?"selected":""}>${i+1}枚目${q.duration!=null?" ★":""}</option>`)}</select>
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${p.duration!=null?"checked":""} onchange="togP('duration',this.checked)">長さを変える</label>${p.duration!=null?`<input type="number" min="1" step="0.5" value="${p.duration}" onchange="setP('duration',Math.max(1,+this.value||3))">`:""}
+ <p class="note">★=長さを個別に変更している写真です。フォントと文字の色は、全部の写真で共通です。</p></div></div>`},
+()=>{const T=timeline(),[W,H]=SHAPES[S.set.shape];return`<div class="card"><p>写真 ${S.photos.length}枚 ／ ${W}×${H} ／ 約${T.total.toFixed(1)}秒${S.audio?" ／ BGMあり":""}</p>
+ <p class="note">書き出しは実際の再生時間と同じだけかかります。終わるまでこのタブを開いたままにしてください(画面は自動でスリープしないようにします。スマホでは他のアプリに切り替えないでください)。</p>
+ <p><button class="p" id="go" onclick="exportVideo()">動画を作る</button> <button id="cn" class="d" hidden>中止</button></p><progress id="pg" value="0" max="100" hidden></progress><div id="st" class="note"></div>
+ <canvas id="ec" style="max-height:340px"></canvas><div id="res"></div></div>`}];
+
+function render(){$("#bar").innerHTML=TITLES.map((t,i)=>`<span class="${i==S.step?"on":""}">${i+1} ${t[0]}</span>`).join("");
+ $("#m").innerHTML=`<h2>ステップ${S.step+1}: ${TITLES[S.step][0]}</h2><p class="desc">${TITLES[S.step][1]}</p>`+V[S.step]();
+ S.sel=Math.min(S.sel,Math.max(0,S.photos.length-1));
+ $("#bk").disabled=S.step==0;$("#nx").hidden=S.step==5;
+ if(S.step==0){const d=$("#dz");d.ondragover=e=>{e.preventDefault();d.classList.add("h")};d.ondragleave=()=>d.classList.remove("h");d.ondrop=e=>{e.preventDefault();addFiles(e.dataTransfer.files)}}
+ if(S.step==3&&$("#pv"))pv();if(S.step==5&&S.photos.length){preview($("#ec"),0)}}
+$("#bk").onclick=()=>{S.step--;render()};
+$("#nx").onclick=()=>{if(S.step==0&&!S.photos.length)return alert("写真を1枚以上選んでください。");
+ if(S.step==3||S.step==4){const e=S.set.fade>Math.min(...S.photos.map(durOf))/2;if(S.step==4&&e)return alert("切り替えの長さは、いちばん短い写真の長さの半分以下にしてください。")}S.step++;render()};
+
+/* ---------- 書き出し ---------- */
+let cancel=false;
+async function exportVideo(){const[W,H]=SHAPES[S.set.shape],T=timeline(),fps=S.set.fps,cv=$("#ec");cv.width=W;cv.height=H;const c=cv.getContext("2d");
+ const mime=["video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9","video/webm"].find(m=>MediaRecorder.isTypeSupported(m));
+ if(!mime)return alert("このブラウザは動画の書き出しに対応していません。Chrome / Edge / Safari の最新版をお使いください。");
+ let wl=null;try{wl=await navigator.wakeLock?.request("screen")}catch(e){}
+ $("#go").disabled=true;$("#cn").hidden=false;$("#pg").hidden=false;$("#res").innerHTML="";cancel=false;$("#cn").onclick=()=>cancel=true;
+ const stream=cv.captureStream(fps);let ac,src;
+ if(S.audio){try{ac=new AudioContext();const buf=await ac.decodeAudioData(await S.audio.arrayBuffer()),dest=ac.createMediaStreamDestination();src=ac.createBufferSource();src.buffer=buf;src.loop=true;src.connect(dest);stream.addTrack(dest.stream.getAudioTracks()[0])}catch(e){alert("BGMを読み込めなかったので、BGMなしで作ります。");ac=src=null}}
+ const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8e6}),ch=[];rec.ondataavailable=e=>e.data.size&&ch.push(e.data);
+ const done=new Promise(r=>rec.onstop=r);rec.start(500);src&&src.start();const t0=performance.now();
+ const iv=setInterval(()=>{const t=(performance.now()-t0)/1000;if(cancel||t>=T.total){clearInterval(iv);setTimeout(()=>rec.stop(),200);return}
+  frame(c,W,H,t,T);$("#pg").value=t/T.total*100;$("#st").textContent=`動画を作っています… ${Math.floor(t/T.total*100)}%`},1000/fps);
+ await done;try{wl&&wl.release()}catch(e){}src&&src.stop();ac&&ac.close();$("#cn").hidden=true;$("#pg").hidden=true;$("#go").disabled=false;
+ if(cancel){$("#st").textContent="中止しました。";return}
+ const ext=mime.includes("mp4")?"mp4":"webm",url=URL.createObjectURL(new Blob(ch,{type:mime.split(";")[0]}));
+ $("#st").textContent="完成しました!";$("#res").innerHTML=`<p><a href="${url}" download="slideshow.${ext}"><button class="p">${ext.toUpperCase()}をダウンロード</button></a></p><video src="${url}" controls style="max-width:100%;max-height:340px"></video>${ext=="webm"?'<p class="note">このブラウザはMP4で書き出せなかったためWebMです。MP4が必要なときは Chrome最新版 / Safari をお使いください。</p>':""}`}
+render();
+</script></body></html>
