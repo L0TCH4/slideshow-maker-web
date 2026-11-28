@@ -37,8 +37,9 @@ const SHAPES={"横長 (720p)":[1280,720],"横長 (フルHD)":[1920,1080],"縦長
 const FONTS={"ゴシック":'"Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif',"明朝":'"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif',"丸ゴシック":'"Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Yu Gothic",sans-serif'};
 const COLORS=[["白","#ffffff"],["黄","#ffe600"],["黒","#000000"],["赤","#ff4d4d"],["青","#4da6ff"],["緑","#5fe07a"],["ピンク","#ff8fd0"]];
 const D={shape:"横長 (720p)",duration:3,fade:.5,fps:30,kb:true,pos:90,size:6,len:25,color:"#ffffff",font:"ゴシック"};
-const TITLES=[["写真・動画を選ぶ","写真と動画を混ぜて追加できます。並べ替え・削除もできます。"],["伝えたい文章を書く","全部の写真ぶんの内容を、まとめて1つの文章で書きます。"],["AIに考えてもらう","文章を、写真の枚数ぶんのテロップに分けます(使わない場合は「次へ」)。"],["テロップを確認する","写真ごとに手直しし、文字の大きさ・位置・動画の形を調整します。"],["動画の設定","全体の設定と、写真ごとの設定です。"],["動画を作る","動画を書き出します。"]];
-let S={photos:[],text:"",extra:"",key:"",saveKey:false,model:"gemini-flash-lite-latest",set:{...D},step:0,sel:0,tracks:[],bgm:null,aiMsg:"",redo:false,rin:""},LS="ssm_v1";
+const ord=a=>[a[0],a[1],a[4],a[2],a[3],a[5]]; // 動画の設定を3番目に
+const TITLES=ord([["写真・動画を選ぶ","写真と動画を混ぜて追加できます。並べ替え・削除もできます。"],["伝えたい文章を書く","全部の写真ぶんの内容を、まとめて1つの文章で書きます。"],["AIに考えてもらう","文章を、写真の枚数ぶんのテロップに分けます(使わない場合は「次へ」)。"],["テロップを確認する","写真ごとに手直しし、文字の大きさ・位置・動画の形を調整します。"],["動画の設定","全体の設定と、写真ごとの設定です。"],["動画を作る","動画を書き出します。"]]);
+let S={photos:[],text:"",extra:"",key:"",saveKey:false,model:"gemini-flash-lite-latest",set:{...D},step:0,sel:0,tracks:[],bgm:null,aiMsg:"",redo:false,rin:"",adv:false},LS="ssm_v1";
 try{const o=JSON.parse(localStorage.getItem(LS)||"{}");Object.assign(S,o,{set:{...D,...(o.set||{})}})}catch(e){}
 if(S.model==="gemini-2.5-flash")S.model="gemini-flash-lite-latest";
 const sv=()=>{try{localStorage.setItem(LS,JSON.stringify({text:S.text,extra:S.extra,model:S.model,set:S.set,saveKey:S.saveKey,key:S.saveKey?S.key:""}))}catch(e){}};
@@ -106,7 +107,7 @@ function setP(k,v){S.photos[S.sel][k]=v;render()}
 function togP(k,on){const p=S.photos[S.sel];p[k]=on?(k=="duration"&&p.isVideo?p.vdur:S.set[k]):null;render()}
 function loadFont(f){if(!f)return;f.arrayBuffer().then(async b=>{const n="U_"+f.name,face=new FontFace(n,b);await face.load();document.fonts.add(face);FONTS[f.name]=`"${n}",sans-serif`;S.set.font=f.name;sv();render()}).catch(()=>alert("フォントを読み込めませんでした。"))}
 
-const V=[
+const V=ord([
 ()=>`<div class="drop" id="dz">ここに写真・動画をドラッグ&ドロップ<br>または <button onclick="$('#fi').click()">写真・動画を選ぶ</button><input id="fi" type="file" accept="image/*,video/*" multiple hidden onchange="addFiles(this.files)"></div>
  <div class="grid">${S.photos.map((p,i)=>`<div class="th"><img src="${p.url}"><div><span>${p.isVideo?"🎬 ":""}${i+1}</span><span><button onclick="mv(${i},-1)">←</button><button onclick="mv(${i},1)">→</button><button class="d" onclick="S.photos.splice(${i},1);render()">✕</button></span></div></div>`).join("")}</div>
  <p class="note">${S.photos.length}件(動画${S.photos.filter(p=>p.isVideo).length}本) ／ 写真・動画はこの端末の中だけで処理され、外には送られません。<br>※ 動画は、再生した長さがそのまま1つぶんのスライドになります。<br>※ ページを閉じると消えます(文章と設定は自動保存されます)。</p>
@@ -127,13 +128,14 @@ const V=[
  ${S.redo?`<label>どう直してほしいですか?</label><input type="text" value="${esc(S.rin)}" oninput="S.rin=this.value" placeholder="例: もっと短くして">${S.key?"":'<label>APIキー</label><input type="password" oninput="S.key=this.value;sv()">'}<p><button class="p" id="rb" onclick="runAI(true)">この指示でやり直す</button></p>`:""}
  <div id="rmsg" class="note">${S.aiMsg}</div></div></div>`},
 ()=>{const p=S.photos[S.sel];return`<div class="row"><div class="card"><b>全体の設定</b>
- ${sl("duration","1枚の長さ(秒)",1,30,.5)}${sl("fade","切り替え(フェード)の秒数",0,3,.1)}${sl("fps","コマ数(fps)",10,60,1)}
+ ${sl("duration","1枚の長さ(秒)",1,30,.5)}${sl("fade","切り替え(フェード)の秒数",0,3,.1)}
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.set.kb?"checked":""} onchange="S.set.kb=this.checked;sv()">ゆっくりズームする</label>
  <label>フォント</label>${fontSel(S.set.font,"setG.bind(null,'font')")}<input type="file" accept=".ttf,.otf,.woff,.woff2" onchange="loadFont(this.files[0])"><span class="note">(任意)自分のフォントファイル</span>
  <label>文字の色</label>${colorUI(S.set.color,"setG.bind(null,'color')")}
  <label>音楽ファイル(複数追加できます)</label><input type="file" accept="audio/*" multiple onchange="addTracks(this.files)">
  ${S.tracks.map(t=>`<div class="note">♪ ${esc(t.name)} <button class="d" onclick="delTrack('${t.id}')">✕</button></div>`).join("")}
- <label>全体のBGM(写真ごとに指定がないとき)</label><select onchange="S.bgm=this.value||null"><option value="">なし</option>${S.tracks.map(t=>`<option value="${t.id}" ${t.id==S.bgm?"selected":""}>${esc(t.name)}</option>`).join("")}</select></div>
+ <label>全体のBGM(写真ごとに指定がないとき)</label><select onchange="S.bgm=this.value||null"><option value="">なし</option>${S.tracks.map(t=>`<option value="${t.id}" ${t.id==S.bgm?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
+ <details style="margin-top:12px" ${S.adv?"open":""} ontoggle="S.adv=this.open"><summary style="cursor:pointer;color:var(--mut)">くわしい設定</summary>${sl("fps","コマ数(fps)",10,60,1)}<p class="note">ふだんは変えなくて大丈夫です。数字を大きくすると動きがなめらかになりますが、スマホでは失敗しやすくなります。</p></details></div>
  <div class="card"><b>写真ごとの設定</b><select onchange="S.sel=+this.value;render()">${S.photos.map((q,i)=>`<option value="${i}" ${i==S.sel?"selected":""}>${i+1}枚目${q.duration!=null||q.font!=null||q.music!=null?" ★":""}${q.isVideo?" 🎬":""}</option>`)}</select>
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${p.duration!=null?"checked":""} onchange="togP('duration',this.checked)">${p.isVideo?"長さを変える(動画は短くカット/長いときはくり返し)":"長さを変える"}</label>${p.duration!=null?`<input type="number" min="0.5" step="0.5" value="${p.duration}" onchange="setP('duration',Math.max(.5,+this.value||3))">`:""}
 
@@ -145,17 +147,17 @@ const V=[
 ()=>{const T=timeline(),[W,H]=SHAPES[S.set.shape];return`<div class="card"><p>写真 ${S.photos.length}枚 ／ ${W}×${H} ／ 約${T.total.toFixed(1)}秒${S.photos.some(p=>trackFor(p)||(p.isVideo&&p.vsound!==false))?" ／ 音あり":""}</p>
  <p class="note">書き出しは実際の再生時間と同じだけかかります。終わるまでこのタブを開いたままにしてください(画面は自動でスリープしないようにします。スマホでは他のアプリに切り替えないでください)。</p>
  <p><button class="p" id="go" onclick="exportVideo()">動画を作る</button> <button id="cn" class="d" hidden>中止</button></p><progress id="pg" value="0" max="100" hidden></progress><div id="st" class="note"></div>
- <canvas id="ec" style="max-height:340px"></canvas><div id="res"></div></div>`}];
+ <canvas id="ec" style="max-height:340px"></canvas><div id="res"></div></div>`}]);
 
 function render(){$("#bar").innerHTML=TITLES.map((t,i)=>`<span class="${i==S.step?"on":""}">${i+1} ${t[0]}</span>`).join("");
  $("#m").innerHTML=`<h2>ステップ${S.step+1}: ${TITLES[S.step][0]}</h2><p class="desc">${TITLES[S.step][1]}</p>`+V[S.step]();
  S.sel=Math.min(S.sel,Math.max(0,S.photos.length-1));
  $("#bk").disabled=S.step==0;$("#nx").hidden=S.step==5;
  if(S.step==0){const d=$("#dz");d.ondragover=e=>{e.preventDefault();d.classList.add("h")};d.ondragleave=()=>d.classList.remove("h");d.ondrop=e=>{e.preventDefault();addFiles(e.dataTransfer.files)}}
- if(S.step==3&&$("#pv"))pv();if(S.step==5&&S.photos.length){preview($("#ec"),0)}}
+ if(S.step==4&&$("#pv"))pv();if(S.step==5&&S.photos.length){preview($("#ec"),0)}}
 $("#bk").onclick=()=>{S.step--;render()};
 $("#nx").onclick=()=>{if(S.step==0&&!S.photos.length)return alert("写真を1枚以上選んでください。");
- if(S.step==3||S.step==4){const e=S.set.fade>Math.min(...S.photos.map(durOf))/2;if(S.step==4&&e)return alert("切り替えの長さは、いちばん短い写真の長さの半分以下にしてください。")}S.step++;render()};
+ if(S.step==2&&S.set.fade>Math.min(...S.photos.map(durOf))/2)return alert("切り替えの長さは、いちばん短い写真の長さの半分以下にしてください。");S.step++;render()};
 
 /* ---------- 書き出し ---------- */
 let cancel=false;
