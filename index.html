@@ -37,12 +37,14 @@ const SHAPES={"横長 (720p)":[1280,720],"横長 (フルHD)":[1920,1080],"縦長
 const FONTS={"ゴシック":'"Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif',"明朝":'"Noto Serif JP","Hiragino Mincho ProN","Yu Mincho",serif',"丸ゴシック":'"Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Yu Gothic",sans-serif'};
 const COLORS=[["白","#ffffff"],["黄","#ffe600"],["黒","#000000"],["赤","#ff4d4d"],["青","#4da6ff"],["緑","#5fe07a"],["ピンク","#ff8fd0"]];
 const D={shape:"横長 (720p)",duration:3,fade:.5,fps:30,kb:true,pos:90,size:6,len:25,color:"#ffffff",font:"ゴシック"};
-const TITLES=[["写真を選ぶ","追加・並べ替え・削除ができます。"],["伝えたい文章を書く","全部の写真ぶんの内容を、まとめて1つの文章で書きます。"],["AIに考えてもらう","文章を、写真の枚数ぶんのテロップに分けます(使わない場合は「次へ」)。"],["テロップを確認する","写真ごとに手直しし、文字の大きさ・位置・動画の形を調整します。"],["動画の設定","全体の設定と、写真ごとの設定です。"],["動画を作る","動画を書き出します。"]];
-let S={photos:[],text:"",extra:"",key:"",saveKey:false,model:"gemini-2.5-flash",set:{...D},step:0,sel:0,audio:null,aiMsg:"",out:null},LS="ssm_v1";
+const TITLES=[["写真・動画を選ぶ","写真と動画を混ぜて追加できます。並べ替え・削除もできます。"],["伝えたい文章を書く","全部の写真ぶんの内容を、まとめて1つの文章で書きます。"],["AIに考えてもらう","文章を、写真の枚数ぶんのテロップに分けます(使わない場合は「次へ」)。"],["テロップを確認する","写真ごとに手直しし、文字の大きさ・位置・動画の形を調整します。"],["動画の設定","全体の設定と、写真ごとの設定です。"],["動画を作る","動画を書き出します。"]];
+let S={photos:[],text:"",extra:"",key:"",saveKey:false,model:"gemini-flash-lite-latest",set:{...D},step:0,sel:0,tracks:[],bgm:null,aiMsg:"",redo:false,rin:""},LS="ssm_v1";
 try{const o=JSON.parse(localStorage.getItem(LS)||"{}");Object.assign(S,o,{set:{...D,...(o.set||{})}})}catch(e){}
+if(S.model==="gemini-2.5-flash")S.model="gemini-flash-lite-latest";
 const sv=()=>{try{localStorage.setItem(LS,JSON.stringify({text:S.text,extra:S.extra,model:S.model,set:S.set,saveKey:S.saveKey,key:S.saveKey?S.key:""}))}catch(e){}};
 const $=q=>document.querySelector(q),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const durOf=p=>p.duration??S.set.duration,fontOf=p=>FONTS[S.set.font]||FONTS["ゴシック"],colorOf=p=>S.set.color;
+const durOf=p=>p.duration??(p.isVideo?p.vdur:S.set.duration),fontOf=p=>FONTS[p.font??S.set.font]||FONTS[S.set.font]||FONTS["ゴシック"],colorOf=p=>S.set.color,
+ trackFor=p=>{const m=p.music,id=m==="none"?null:(m||(p.isVideo&&p.vsound!==false?null:S.bgm));return S.tracks.find(t=>t.id==id)||null};
 
 /* ---------- 描画 ---------- */
 function wrap(c,t,mw){const L=[];for(const p of t.split("\n")){let s="";for(const ch of p){if(s&&c.measureText(s+ch).width>mw){L.push(s);s=ch}else s+=ch}L.push(s)}return L}
@@ -54,7 +56,7 @@ function cap(c,W,H,p){const t=(p.caption||"").replace(/^\n+|\n+$/g,"");if(!t.tri
  c.fillStyle=band;c.fillRect(0,y0,W,bh);c.lineWidth=Math.max(1,fs/14)*2;c.strokeStyle=sc;c.fillStyle=col;
  L.forEach((l,i)=>{const y=y0+pad+i*lh;c.strokeText(l,W/2,y);c.fillText(l,W/2,y)})}
 function slide(c,W,H,i,r){const p=S.photos[i],im=p.img;c.fillStyle="#000";c.fillRect(0,0,W,H);
- if(im){const z=S.set.kb?1+.12*(i%2?1-r:r):1,s=Math.min(W/im.width,H/im.height)*z,w=im.width*s,h=im.height*s;c.drawImage(im,(W-w)/2,(H-h)/2,w,h)}cap(c,W,H,p)}
+ if(im){const iw=im.videoWidth||im.width,ih=im.videoHeight||im.height,z=S.set.kb&&!p.isVideo?1+.12*(i%2?1-r:r):1,s=Math.min(W/iw,H/ih)*z,w=iw*s,h=ih*s;try{c.drawImage(im,(W-w)/2,(H-h)/2,w,h)}catch(e){}}cap(c,W,H,p)}
 function timeline(){const ds=S.photos.map(durOf),f=S.set.fade,st=[];let t=0;for(const d of ds){st.push(t);t+=d-f}return{ds,st,total:ds.length?st.at(-1)+ds.at(-1):0}}
 function frame(c,W,H,t,T){let i=0;T.st.forEach((s,k)=>{if(t>=s)i=k});const f=S.set.fade,loc=t-T.st[i];
  if(i>0&&f>0&&loc<f){slide(c,W,H,i-1,(t-T.st[i-1])/T.ds[i-1]);c.globalAlpha=loc/f;slide(c,W,H,i,loc/T.ds[i]);c.globalAlpha=1}else slide(c,W,H,i,loc/T.ds[i])}
@@ -63,8 +65,15 @@ function preview(cv,i){const[W,H]=SHAPES[S.set.shape],s=Math.min(560/W,420/H);cv
 
 /* ---------- 写真の読み込み ---------- */
 const MAXSIDE=2000;
-async function addFiles(fs){for(const f of [...fs].filter(f=>f.type.startsWith("image/"))){try{let img=await createImageBitmap(f,{imageOrientation:"from-image"});const mx=Math.max(img.width,img.height);if(mx>MAXSIDE){const k=MAXSIDE/mx,small=await createImageBitmap(img,{resizeWidth:Math.round(img.width*k),resizeHeight:Math.round(img.height*k),resizeQuality:"high"});img.close();img=small}
- S.photos.push({id:crypto.randomUUID(),url:URL.createObjectURL(f),img,caption:"",duration:null,font:null,color:null})}catch(e){alert(f.name+" を読み込めませんでした。")}}render()}
+function loadVideo(f){return new Promise((ok,ng)=>{const v=document.createElement("video");v.muted=true;v.playsInline=true;v.preload="auto";v.src=URL.createObjectURL(f);v.onerror=()=>ng();
+ v.onloadeddata=()=>{v.currentTime=Math.min(.05,(v.duration||1)/2)};
+ v.onseeked=()=>{v.onseeked=null;const c=document.createElement("canvas"),w=v.videoWidth,h=v.videoHeight,k=Math.min(1,240/Math.max(w,h));c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+  c.toBlob(b=>{v.currentTime=0;ok({v,url:URL.createObjectURL(b),dur:v.duration})})}})}
+async function addFiles(fs){for(const f of [...fs].filter(f=>/^(image|video)\//.test(f.type))){try{
+ if(f.type.startsWith("video/")){const r=await loadVideo(f);S.photos.push({id:crypto.randomUUID(),url:r.url,img:r.v,isVideo:true,vdur:Math.max(.5,Math.round(r.dur*10)/10),file:f,vsound:true,caption:"",duration:null,font:null,music:null});continue}let img=await createImageBitmap(f,{imageOrientation:"from-image"});const mx=Math.max(img.width,img.height);if(mx>MAXSIDE){const k=MAXSIDE/mx,small=await createImageBitmap(img,{resizeWidth:Math.round(img.width*k),resizeHeight:Math.round(img.height*k),resizeQuality:"high"});img.close();img=small}
+ S.photos.push({id:crypto.randomUUID(),url:URL.createObjectURL(f),img,caption:"",duration:null,font:null,music:null})}catch(e){alert(f.name+" を読み込めませんでした。"+(f.type.startsWith("video/")?"(このブラウザで再生できない形式かもしれません。MP4(H.264)がおすすめです)":""))}}render()}
+function addTracks(fs){for(const f of fs)S.tracks.push({id:crypto.randomUUID(),name:f.name,file:f,buf:null});render()}
+function delTrack(id){S.tracks=S.tracks.filter(t=>t.id!=id);if(S.bgm==id)S.bgm=null;S.photos.forEach(p=>{if(p.music==id)p.music=null});render()}
 function mv(i,d){const j=i+d;if(j<0||j>=S.photos.length)return;[S.photos[i],S.photos[j]]=[S.photos[j],S.photos[i]];render()}
 
 /* ---------- Gemini ---------- */
@@ -78,11 +87,13 @@ async function gemini(prompt){const th=/2\.5/.test(S.model)?{thinkingBudget:0}:/
   const j=await r.json(),txt=((j.candidates?.[0]?.content?.parts)||[]).filter(p=>!p.thought).map(p=>p.text||"").join("");
   if(!txt.trim())throw new Error("AIから文章が返ってきませんでした。もう一度お試しください。");return txt}}
 function parseList(s){s=s.trim().replace(/^```\w*\s*/,"").replace(/\s*```$/,"");try{const a=JSON.parse(s);if(Array.isArray(a))return a.map(x=>String(x).trim())}catch(e){}return s.split("\n").map(x=>x.trim()).filter(Boolean)}
-async function runAI(){const n=S.photos.length,b=$("#ai");b.disabled=true;$("#aimsg").textContent="AIが考えています…";$("#aimsg").className="note";
+async function runAI(redo){const n=S.photos.length,I=redo?["#rb","#rmsg"]:["#ai","#aimsg"],b=$(I[0]),m0=$(I[1]);
+ if(!S.key.trim()){m0.textContent="APIキーを入力してください。";m0.className="err";return}
+ b.disabled=true;m0.textContent="AIが考えています…";m0.className="note";
  const ex=S.extra.trim()?`- 追加のお願い: ${S.extra.trim()}\n`:"";
- const pr=`あなたは、写真スライドショー動画の字幕(テロップ)を作る編集者です。\n下の【文章】は、これから作る動画で伝えたい内容です。\nこの内容の流れに沿って、ちょうど${n}個のテロップに分けてください。\n(写真1枚につきテロップ1つを、順番どおりに使います)\n\nルール:\n- 1つのテロップは、日本語で${S.set.len}文字前後にする\n- 読みやすいように、1つのテロップの中で改行してもよい(最大3行くらい)\n- 最初のテロップは導入、最後のテロップは締めくくりになるように流れを作る\n- 【文章】に書かれていない事実は付け足さない\n${ex}\n出力は、${n}個の文字列だけを入れたJSON配列にしてください。\n例: ["1枚目のテロップ","2枚目のテロップ"]\n前置きや説明は書かないでください。\n\n【文章】\n${S.text.trim()}\n`;
+ const pr=`あなたは、写真スライドショー動画の字幕(テロップ)を作る編集者です。\n下の【文章】は、これから作る動画で伝えたい内容です。\nこの内容の流れに沿って、ちょうど${n}個のテロップに分けてください。\n(写真1枚につきテロップ1つを、順番どおりに使います)\n\nルール:\n- 1つのテロップは、日本語で${S.set.len}文字前後にする\n- 読みやすいように、1つのテロップの中で改行してもよい(最大3行くらい)\n- 最初のテロップは導入、最後のテロップは締めくくりになるように流れを作る\n- 【文章】に書かれていない事実は付け足さない\n${ex}\n出力は、${n}個の文字列だけを入れたJSON配列にしてください。\n例: ["1枚目のテロップ","2枚目のテロップ"]\n前置きや説明は書かないでください。\n\n【文章】\n${S.text.trim()||"(なし)"}\n`+(redo?`\n【今のテロップ】\n${JSON.stringify(S.photos.map(p=>p.caption))}\n\n【修正の指示】\n${S.rin.trim()||"全体的に、もっと良い表現に考えなおしてください。"}\n\n上の指示に従って、${n}個のテロップを作り直してください。出力形式は同じJSON配列です。\n`:"");
  try{let a=parseList(await gemini(pr)),note="";if(a.length>n){note=`AIが${a.length}個返したので先頭の${n}個を使いました。`;a=a.slice(0,n)}else if(a.length<n){note=`AIが${a.length}個しか返さなかったので、残りは文字なしです。`;while(a.length<n)a.push("")}
-  S.photos.forEach((p,i)=>p.caption=a[i]);S.aiMsg="✅ テロップができました。"+note;sv();render()}catch(e){const m=$("#aimsg");m.textContent=e.message;m.className="err";b.disabled=false}}
+  S.photos.forEach((p,i)=>p.caption=a[i]);S.aiMsg=(redo?"✅ 考えなおしました。":"✅ テロップができました。")+note;if(redo){S.redo=false;S.rin=""}sv();render()}catch(e){const m=$(I[1]);m.textContent=e.message;m.className="err";b.disabled=false}}
 
 /* ---------- 画面 ---------- */
 const sl=(k,lab,mn,mx,st,fmt=v=>v,extra="")=>`<label>${lab}:<b id="v_${k}">${fmt(S.set[k])}</b></label><input type="range" min="${mn}" max="${mx}" step="${st}" value="${S.set[k]}" oninput="S.set.${k}=+this.value;$('#v_${k}').textContent=(${fmt})(+this.value);sv();${extra}">`;
@@ -92,14 +103,14 @@ const fontSel=(cur,fn)=>`<select onchange="${fn}(this.value)">${Object.keys(FONT
 const pv=()=>preview($("#pv"),S.sel);
 function setG(k,v){S.set[k]=v;sv();render()}
 function setP(k,v){S.photos[S.sel][k]=v;render()}
-function togP(k,on){S.photos[S.sel][k]=on?S.set[k=="duration"?"duration":k=="font"?"font":"color"]:null;render()}
+function togP(k,on){const p=S.photos[S.sel];p[k]=on?(k=="duration"&&p.isVideo?p.vdur:S.set[k]):null;render()}
 function loadFont(f){if(!f)return;f.arrayBuffer().then(async b=>{const n="U_"+f.name,face=new FontFace(n,b);await face.load();document.fonts.add(face);FONTS[f.name]=`"${n}",sans-serif`;S.set.font=f.name;sv();render()}).catch(()=>alert("フォントを読み込めませんでした。"))}
 
 const V=[
-()=>`<div class="drop" id="dz">ここに写真をドラッグ&ドロップ<br>または <button onclick="$('#fi').click()">写真を選ぶ</button><input id="fi" type="file" accept="image/*" multiple hidden onchange="addFiles(this.files)"></div>
- <div class="grid">${S.photos.map((p,i)=>`<div class="th"><img src="${p.url}"><div><span>${i+1}</span><span><button onclick="mv(${i},-1)">←</button><button onclick="mv(${i},1)">→</button><button class="d" onclick="S.photos.splice(${i},1);render()">✕</button></span></div></div>`).join("")}</div>
- <p class="note">${S.photos.length}枚 ／ 写真はこの端末の中だけで処理され、外には送られません。<br>※ 写真はページを閉じると消えます(文章と設定は自動保存されます)。</p>
- ${S.photos.length?`<button class="d" onclick="if(confirm('写真を全部消しますか?')){S.photos=[];render()}">写真を全部消す</button>`:""}`,
+()=>`<div class="drop" id="dz">ここに写真・動画をドラッグ&ドロップ<br>または <button onclick="$('#fi').click()">写真・動画を選ぶ</button><input id="fi" type="file" accept="image/*,video/*" multiple hidden onchange="addFiles(this.files)"></div>
+ <div class="grid">${S.photos.map((p,i)=>`<div class="th"><img src="${p.url}"><div><span>${p.isVideo?"🎬 ":""}${i+1}</span><span><button onclick="mv(${i},-1)">←</button><button onclick="mv(${i},1)">→</button><button class="d" onclick="S.photos.splice(${i},1);render()">✕</button></span></div></div>`).join("")}</div>
+ <p class="note">${S.photos.length}件(動画${S.photos.filter(p=>p.isVideo).length}本) ／ 写真・動画はこの端末の中だけで処理され、外には送られません。<br>※ 動画は、再生した長さがそのまま1つぶんのスライドになります。<br>※ ページを閉じると消えます(文章と設定は自動保存されます)。</p>
+ ${S.photos.length?`<button class="d" onclick="if(confirm('写真を全部消しますか?')){S.photos=[];render()}">全部消す</button>`:""}`,
 ()=>`<div class="card"><textarea oninput="S.text=this.value;sv()" placeholder="例: 先週の家族旅行。朝は海辺を散歩して…">${esc(S.text)}</textarea><p class="note">写真${S.photos.length}枚ぶんの内容をまとめて書いてください。</p></div>`,
 ()=>`<div class="card"><label>Gemini APIキー(Google AI Studio で無料作成)</label><input type="password" value="${esc(S.key)}" oninput="S.key=this.value;sv()">
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.saveKey?"checked":""} onchange="S.saveKey=this.checked;sv()">このブラウザに保存する(共用パソコンでは非推奨)</label>
@@ -111,17 +122,27 @@ const V=[
 ()=>{const p=S.photos[S.sel];return`<div class="row"><div class="card"><canvas id="pv"></canvas>
  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${S.photos.map((q,i)=>`<img src="${q.url}" class="${i==S.sel?"sel":""}" style="width:54px;height:40px;object-fit:cover;cursor:pointer;border-radius:4px" onclick="S.sel=${i};render()">`).join("")}</div></div>
  <div class="card"><label>${S.sel+1}枚目のテロップ</label><textarea style="min-height:110px" oninput="S.photos[S.sel].caption=this.value;pv()">${esc(p.caption)}</textarea>
- ${sl("size","文字の大きさ(画面の高さの%)",3,14,.5,v=>v,"pv()")}${sl("pos","文字の高さ(0=上〜100=下)",0,100,1,v=>v,"pv()")}${shapeSel()}</div></div>`},
+ ${sl("size","文字の大きさ(画面の高さの%)",3,14,.5,v=>v,"pv()")}${sl("pos","文字の高さ(0=上〜100=下)",0,100,1,v=>v,"pv()")}${shapeSel()}
+ <hr style="border:0;border-top:1px solid var(--bd);margin:14px 0"><button onclick="S.redo=!S.redo;render()">🔄 考えなおしてもらう</button>
+ ${S.redo?`<label>どう直してほしいですか?</label><input type="text" value="${esc(S.rin)}" oninput="S.rin=this.value" placeholder="例: もっと短くして">${S.key?"":'<label>APIキー</label><input type="password" oninput="S.key=this.value;sv()">'}<p><button class="p" id="rb" onclick="runAI(true)">この指示でやり直す</button></p>`:""}
+ <div id="rmsg" class="note">${S.aiMsg}</div></div></div>`},
 ()=>{const p=S.photos[S.sel];return`<div class="row"><div class="card"><b>全体の設定</b>
  ${sl("duration","1枚の長さ(秒)",1,30,.5)}${sl("fade","切り替え(フェード)の秒数",0,3,.1)}${sl("fps","コマ数(fps)",10,60,1)}
  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${S.set.kb?"checked":""} onchange="S.set.kb=this.checked;sv()">ゆっくりズームする</label>
  <label>フォント</label>${fontSel(S.set.font,"setG.bind(null,'font')")}<input type="file" accept=".ttf,.otf,.woff,.woff2" onchange="loadFont(this.files[0])"><span class="note">(任意)自分のフォントファイル</span>
  <label>文字の色</label>${colorUI(S.set.color,"setG.bind(null,'color')")}
- <label>BGM(任意・動画の長さに合わせて繰り返し)</label><input type="file" accept="audio/*" onchange="S.audio=this.files[0]||null">${S.audio?`<span class="note">${esc(S.audio.name)}</span>`:""}</div>
- <div class="card"><b>写真ごとの設定</b><select onchange="S.sel=+this.value;render()">${S.photos.map((q,i)=>`<option value="${i}" ${i==S.sel?"selected":""}>${i+1}枚目${q.duration!=null?" ★":""}</option>`)}</select>
- <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${p.duration!=null?"checked":""} onchange="togP('duration',this.checked)">長さを変える</label>${p.duration!=null?`<input type="number" min="1" step="0.5" value="${p.duration}" onchange="setP('duration',Math.max(1,+this.value||3))">`:""}
- <p class="note">★=長さを個別に変更している写真です。フォントと文字の色は、全部の写真で共通です。</p></div></div>`},
-()=>{const T=timeline(),[W,H]=SHAPES[S.set.shape];return`<div class="card"><p>写真 ${S.photos.length}枚 ／ ${W}×${H} ／ 約${T.total.toFixed(1)}秒${S.audio?" ／ BGMあり":""}</p>
+ <label>音楽ファイル(複数追加できます)</label><input type="file" accept="audio/*" multiple onchange="addTracks(this.files)">
+ ${S.tracks.map(t=>`<div class="note">♪ ${esc(t.name)} <button class="d" onclick="delTrack('${t.id}')">✕</button></div>`).join("")}
+ <label>全体のBGM(写真ごとに指定がないとき)</label><select onchange="S.bgm=this.value||null"><option value="">なし</option>${S.tracks.map(t=>`<option value="${t.id}" ${t.id==S.bgm?"selected":""}>${esc(t.name)}</option>`).join("")}</select></div>
+ <div class="card"><b>写真ごとの設定</b><select onchange="S.sel=+this.value;render()">${S.photos.map((q,i)=>`<option value="${i}" ${i==S.sel?"selected":""}>${i+1}枚目${q.duration!=null||q.font!=null||q.music!=null?" ★":""}${q.isVideo?" 🎬":""}</option>`)}</select>
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${p.duration!=null?"checked":""} onchange="togP('duration',this.checked)">${p.isVideo?"長さを変える(動画は短くカット/長いときはくり返し)":"長さを変える"}</label>${p.duration!=null?`<input type="number" min="0.5" step="0.5" value="${p.duration}" onchange="setP('duration',Math.max(.5,+this.value||3))">`:""}
+
+ <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${p.font!=null?"checked":""} onchange="togP('font',this.checked)">フォントを変える</label>${p.font!=null?fontSel(p.font,"setP.bind(null,'font')"):""}
+ ${p.isVideo?`<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" ${p.vsound!==false?"checked":""} onchange="S.photos[S.sel].vsound=this.checked;render()">動画の音声を使う</label><p class="note">音声を使うときは、下で音楽を選ばない限り、全体のBGMは流れません。</p>`:""}
+ <label>この写真の音楽</label><select onchange="S.photos[S.sel].music=this.value||null;render()"><option value="">全体の設定に従う</option><option value="none" ${p.music==="none"?"selected":""}>なし</option>${S.tracks.map(t=>`<option value="${t.id}" ${t.id==p.music?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
+ <p class="note">同じ音楽が別の写真でも使われるときは、最初に戻らず、前に流れたところの続きから流れます。</p>
+ <p class="note">★=個別設定がある写真です。文字の色は全部の写真で共通です。</p></div></div>`},
+()=>{const T=timeline(),[W,H]=SHAPES[S.set.shape];return`<div class="card"><p>写真 ${S.photos.length}枚 ／ ${W}×${H} ／ 約${T.total.toFixed(1)}秒${S.photos.some(p=>trackFor(p)||(p.isVideo&&p.vsound!==false))?" ／ 音あり":""}</p>
  <p class="note">書き出しは実際の再生時間と同じだけかかります。終わるまでこのタブを開いたままにしてください(画面は自動でスリープしないようにします。スマホでは他のアプリに切り替えないでください)。</p>
  <p><button class="p" id="go" onclick="exportVideo()">動画を作る</button> <button id="cn" class="d" hidden>中止</button></p><progress id="pg" value="0" max="100" hidden></progress><div id="st" class="note"></div>
  <canvas id="ec" style="max-height:340px"></canvas><div id="res"></div></div>`}];
@@ -138,18 +159,32 @@ $("#nx").onclick=()=>{if(S.step==0&&!S.photos.length)return alert("写真を1枚
 
 /* ---------- 書き出し ---------- */
 let cancel=false;
+function syncV(t,T){S.photos.forEach((p,i)=>{if(!p.isVideo)return;const a=T.st[i],b=a+T.ds[i],v=p.img;
+ if(t>=a&&t<b){if(!p._on){p._on=true;v.currentTime=0;v.loop=T.ds[i]>p.vdur+.05;v.play().catch(()=>{})}}
+ else if(p._on){p._on=false;v.pause()}else if(t>=a-.6&&t<a&&!p._pre){p._pre=true;v.pause();v.currentTime=0}})}
 async function exportVideo(){const[W,H]=SHAPES[S.set.shape],T=timeline(),fps=S.set.fps,cv=$("#ec");cv.width=W;cv.height=H;const c=cv.getContext("2d");
  const mime=["video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9","video/webm"].find(m=>MediaRecorder.isTypeSupported(m));
  if(!mime)return alert("このブラウザは動画の書き出しに対応していません。Chrome / Edge / Safari の最新版をお使いください。");
  let wl=null;try{wl=await navigator.wakeLock?.request("screen")}catch(e){}
  $("#go").disabled=true;$("#cn").hidden=false;$("#pg").hidden=false;$("#res").innerHTML="";cancel=false;$("#cn").onclick=()=>cancel=true;
- const stream=cv.captureStream(fps);let ac,src;
- if(S.audio){try{ac=new AudioContext();const buf=await ac.decodeAudioData(await S.audio.arrayBuffer()),dest=ac.createMediaStreamDestination();src=ac.createBufferSource();src.buffer=buf;src.loop=true;src.connect(dest);stream.addTrack(dest.stream.getAudioTracks()[0])}catch(e){alert("BGMを読み込めなかったので、BGMなしで作ります。");ac=src=null}}
+ S.photos.forEach(p=>{p._on=p._pre=false;if(p.isVideo){p.img.muted=true;p.img.pause();p.img.currentTime=0}});
+ const stream=cv.captureStream(fps);let ac=null,dest=null;const srcs=[],segs=[];
+ S.photos.forEach((p,i)=>{const tr=trackFor(p),a=T.st[i],b=i+1<S.photos.length?T.st[i+1]:T.total,l=segs.at(-1);if(l&&l.tr===tr)l.b=b;else segs.push({tr,a,b})});
+ const needV=S.photos.some(p=>p.isVideo&&p.vsound!==false);
+ if(segs.some(g=>g.tr)||needV){try{ac=new AudioContext();dest=ac.createMediaStreamDestination();for(const t of S.tracks)if(segs.some(g=>g.tr===t))t.buf=t.buf||await ac.decodeAudioData(await t.file.arrayBuffer());for(const p of S.photos)if(p.isVideo&&p.vsound!==false&&p.abuf===undefined){try{p.abuf=await ac.decodeAudioData(await p.file.arrayBuffer())}catch(e){p.abuf=null}}
+  stream.addTrack(dest.stream.getAudioTracks()[0])}catch(e){alert("音を読み込めなかったので、音なしで作ります。");ac=null}}
  const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8e6}),ch=[];rec.ondataavailable=e=>e.data.size&&ch.push(e.data);
- const done=new Promise(r=>rec.onstop=r);rec.start(500);src&&src.start();const t0=performance.now();
- const iv=setInterval(()=>{const t=(performance.now()-t0)/1000;if(cancel||t>=T.total){clearInterval(iv);setTimeout(()=>rec.stop(),200);return}
-  frame(c,W,H,t,T);$("#pg").value=t/T.total*100;$("#st").textContent=`動画を作っています… ${Math.floor(t/T.total*100)}%`},1000/fps);
- await done;try{wl&&wl.release()}catch(e){}src&&src.stop();ac&&ac.close();$("#cn").hidden=true;$("#pg").hidden=true;$("#go").disabled=false;
+ const done=new Promise(r=>rec.onstop=r);rec.start(500);
+ const pos={},A0=ac?ac.currentTime+.1:0;
+ if(ac)for(const g of segs){if(!g.tr)continue;const d=g.tr.buf.duration,o=(pos[g.tr.id]||0)%d,src=ac.createBufferSource(),gn=ac.createGain(),st=A0+g.a,en=A0+g.b;
+  src.buffer=g.tr.buf;src.loop=true;src.connect(gn);gn.connect(dest);gn.gain.setValueAtTime(0,st);gn.gain.linearRampToValueAtTime(1,st+.1);gn.gain.setValueAtTime(1,Math.max(st+.1,en-.15));gn.gain.linearRampToValueAtTime(0,en);
+  src.start(st,o);src.stop(en+.05);srcs.push(src);pos[g.tr.id]=(pos[g.tr.id]||0)+(g.b-g.a)}
+ if(ac)S.photos.forEach((p,i)=>{if(!p.isVideo||p.vsound===false||!p.abuf)return;const src=ac.createBufferSource(),gn=ac.createGain(),st=A0+T.st[i],en=st+T.ds[i];
+  src.buffer=p.abuf;src.loop=T.ds[i]>p.vdur+.05;src.connect(gn);gn.connect(dest);gn.gain.setValueAtTime(1,Math.max(st,en-.1));gn.gain.linearRampToValueAtTime(0,en);src.start(st);src.stop(en+.05);srcs.push(src)});
+ const t0=performance.now()+100;
+ const iv=setInterval(()=>{const t=Math.max(0,(performance.now()-t0)/1000);if(cancel||t>=T.total){clearInterval(iv);setTimeout(()=>rec.stop(),200);return}
+  syncV(t,T);frame(c,W,H,t,T);$("#pg").value=t/T.total*100;$("#st").textContent=`動画を作っています… ${Math.floor(t/T.total*100)}%`},1000/fps);
+ await done;try{wl&&wl.release()}catch(e){}S.photos.forEach(p=>{if(p.isVideo){p.img.pause();p.img.currentTime=0}});srcs.forEach(x=>{try{x.stop()}catch(e){}});ac&&ac.close();$("#cn").hidden=true;$("#pg").hidden=true;$("#go").disabled=false;
  if(cancel){$("#st").textContent="中止しました。";return}
  const ext=mime.includes("mp4")?"mp4":"webm",url=URL.createObjectURL(new Blob(ch,{type:mime.split(";")[0]}));
  $("#st").textContent="完成しました!";$("#res").innerHTML=`<p><a href="${url}" download="slideshow.${ext}"><button class="p">${ext.toUpperCase()}をダウンロード</button></a></p><video src="${url}" controls style="max-width:100%;max-height:340px"></video>${ext=="webm"?'<p class="note">このブラウザはMP4で書き出せなかったためWebMです。MP4が必要なときは Chrome最新版 / Safari をお使いください。</p>':""}`}
